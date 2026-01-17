@@ -2,12 +2,12 @@
 """
 Interactive process tree viewer.
 
-Usage: pgtree-tui <pattern>
-       pgtree-tui --restore
+Usage: pstree-tui <pattern>
+       pstree-tui --restore
 
-Example: pgtree-tui claude
-         pgtree-tui 'python.*server'
-         pgtree-tui --restore   # Restore last search with all filters
+Example: pstree-tui claude
+         pstree-tui 'python.*server'
+         pstree-tui --restore   # Restore last search with all filters
 
 Finds processes matching pattern in cmdline, then shows their
 ancestors and descendants as a collapsible tree.
@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from pathlib import Path
 
-LAST_QUERY_FILE = Path.home() / '.pgtree-tui-last-query'
+LAST_QUERY_FILE = Path.home() / '.pstree-tui-last-query'
 
 
 def save_patterns(patterns: list[str]):
@@ -264,7 +264,7 @@ class TreeUI:
         else:
             pattern_str = ' && '.join(f'/{p}/' for p in self.patterns)
             pruned_str = f" (-{pruned_count} pruned)" if pruned_count else ""
-            header = f" pgtree-tui: {pattern_str} ({len(visible)} nodes{pruned_str}) "
+            header = f" pstree-tui: {pattern_str} ({len(visible)} nodes{pruned_str}) "
         self.stdscr.addstr(0, 0, header.ljust(w-1)[:w-1], curses.color_pair(5))
 
         # Buttons row
@@ -690,7 +690,7 @@ def cli():
     if sys.argv[1] == '--restore':
         patterns = load_patterns()
         if not patterns:
-            print("No saved query to restore. Use: pgtree-tui <pattern>")
+            print("No saved query to restore. Use: pstree-tui <pattern>")
             sys.exit(1)
         print(f"Restoring: {' && '.join(patterns)}")
     else:

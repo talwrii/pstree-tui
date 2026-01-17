@@ -1,4 +1,4 @@
-# pgtree-tui
+# pstree-tui
 pgtree is a very useful tool to search for processes and show them in a tree along with their ancestors and descendants. It is great. I had too much processes and wanted to be able to collapse the levels. So I coded this.
 
 This is not directly related to pgtree (other being a similar idea) and contains AI-generated code. 
@@ -16,7 +16,7 @@ This is not directly related to pgtree (other being a similar idea) and contains
 
 ## Usage
 
-`pgtree-tui name` 
+`pstree-tui name` 
 
 k to kill
 K to kill entire tree
