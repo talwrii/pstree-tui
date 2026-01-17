@@ -19,7 +19,7 @@ Controls:
     Click row     - focus (show ancestors + children only)
   
   Keyboard:
-    ↑↓            - navigate
+    ↑↓ / j/k      - navigate
     Enter/Space   - toggle selected node
     f             - focus selected node
     e             - expand all
@@ -31,12 +31,15 @@ Controls:
     S             - clear search filters
     k             - kill selected process (SIGTERM)
     K             - kill process tree
+    y             - copy cmdline to clipboard
     m             - toggle mouse (for text selection)
     r             - refresh
+    ?             - show help
     q             - quit
   
 Tip: Hold Shift while selecting to bypass mouse capture
 """
+
 import os
 import re
 import sys
@@ -99,16 +102,13 @@ def read_proc_info(pid: int) -> Optional[tuple[int, str, str]]:
             return None
         ppid = int(match.group(3))
         comm = match.group(2)
-
         try:
             with open(f'/proc/{pid}/cmdline', 'r') as f:
                 cmdline = f.read().replace('\0', ' ').strip()
         except:
             cmdline = f"[{comm}]"
-
         if not cmdline:
             cmdline = f"[{comm}]"
-
         return ppid, comm, cmdline
     except (FileNotFoundError, PermissionError, ProcessLookupError):
         return None
@@ -117,7 +117,6 @@ def read_proc_info(pid: int) -> Optional[tuple[int, str, str]]:
 def get_all_processes() -> dict[int, Process]:
     """Scan /proc and return dict of pid -> Process."""
     procs = {}
-
     for entry in os.listdir('/proc'):
         if not entry.isdigit():
             continue
@@ -126,7 +125,6 @@ def get_all_processes() -> dict[int, Process]:
         if info:
             ppid, comm, cmdline = info
             procs[pid] = Process(pid=pid, ppid=ppid, comm=comm, cmdline=cmdline)
-
     return procs
 
 
@@ -134,13 +132,11 @@ def find_matching_pids(procs: dict[int, Process], patterns: list[str]) -> set[in
     """Find PIDs where cmdline matches ALL patterns (AND)."""
     regexes = [re.compile(p, re.IGNORECASE) for p in patterns]
     matched = set()
-
     for pid, proc in procs.items():
         text = proc.cmdline + " " + proc.comm
         if all(r.search(text) for r in regexes):
             matched.add(pid)
             proc.matched = True
-
     return matched
 
 
@@ -148,7 +144,6 @@ def get_ancestors(procs: dict[int, Process], pid: int) -> set[int]:
     """Get all ancestor PIDs up to init."""
     ancestors = set()
     current = pid
-
     while current in procs and current > 1:
         parent = procs[current].ppid
         if parent in procs and parent not in ancestors:
@@ -156,7 +151,6 @@ def get_ancestors(procs: dict[int, Process], pid: int) -> set[int]:
             current = parent
         else:
             break
-
     return ancestors
 
 
@@ -165,41 +159,31 @@ def get_descendants(procs: dict[int, Process], pid: int) -> set[int]:
     children_of: dict[int, list[int]] = {}
     for p in procs.values():
         children_of.setdefault(p.ppid, []).append(p.pid)
-
     descendants = set()
     stack = children_of.get(pid, []).copy()
-
     while stack:
         child = stack.pop()
         if child not in descendants:
             descendants.add(child)
             stack.extend(children_of.get(child, []))
-
     return descendants
 
 
 def build_tree(procs: dict[int, Process], relevant_pids: set[int]) -> Optional[Process]:
     """Build tree structure from relevant PIDs. Returns root."""
     relevant = {pid: procs[pid] for pid in relevant_pids if pid in procs}
-
     if not relevant:
         return None
-
     for proc in relevant.values():
         proc.children = []
-
     for pid, proc in relevant.items():
         if proc.ppid in relevant:
             relevant[proc.ppid].children.append(proc)
-
     for proc in relevant.values():
         proc.children.sort(key=lambda p: p.pid)
-
     roots = [p for p in relevant.values() if p.ppid not in relevant]
-
     if not roots:
         return None
-
     if len(roots) == 1:
         return roots[0]
     else:
@@ -217,11 +201,9 @@ def flatten_tree(node: Process, depth: int = 0, excluded_pids: set[int] = None) 
         return []
     
     result = [(depth, node)]
-
     if node.expanded:
         for child in node.children:
             result.extend(flatten_tree(child, depth + 1, excluded_pids))
-
     return result
 
 
@@ -253,7 +235,6 @@ class TreeUI:
     def draw(self) -> list[tuple[int, Process]]:
         self.stdscr.clear()
         h, w = self.stdscr.getmaxyx()
-
         visible = flatten_tree(self.root, excluded_pids=self.excluded_pids)
         pruned_count = len(self.excluded_pids)
 
@@ -275,6 +256,7 @@ class TreeUI:
         self.stdscr.addstr(btn_y, 35, " [V]iew ", curses.color_pair(6))
         self.stdscr.addstr(btn_y, 44, " [S]earch ", curses.color_pair(6))
         self.stdscr.addstr(btn_y, 55, " [R]efresh ", curses.color_pair(6))
+        self.stdscr.addstr(btn_y, 67, " [?]Help ", curses.color_pair(6))
 
         # Tree area
         tree_start = 2
@@ -288,7 +270,6 @@ class TreeUI:
         for i, (depth, proc) in enumerate(visible):
             if i < self.scroll:
                 continue
-
             screen_y = tree_start + (i - self.scroll)
             if screen_y >= h - 1:
                 break
@@ -321,11 +302,58 @@ class TreeUI:
         # Footer
         mouse_status = "Mouse:ON" if self.mouse_enabled else "Mouse:OFF"
         view_status = f"View:{self.view_mode_names[self.view_mode]}"
-        footer = f" {mouse_status} | {view_status} | k:Kill | K:Tree | p:Prune | P:Restore | q:Quit "
+        footer = f" {mouse_status} | {view_status} | k:Kill | K:Tree | y:Copy | ?:Help | q:Quit "
         self.stdscr.addstr(h-1, 0, footer.ljust(w-1)[:w-1], curses.color_pair(5))
 
         self.stdscr.refresh()
         return visible
+
+    def show_help(self):
+        """Show help overlay with keybindings."""
+        self.stdscr.clear()
+        h, w = self.stdscr.getmaxyx()
+        
+        help_text = [
+            "═══ pstree-tui keybindings ═══",
+            "",
+            "Navigation:",
+            "  ↑↓ / j/k     Navigate up/down",
+            "  Enter/Space   Toggle expand/collapse",
+            "",
+            "View:",
+            "  e   Expand all nodes",
+            "  c   Collapse all nodes",
+            "  f   Focus on selected node",
+            "  v   Cycle view: Expanded → Paths → Collapsed",
+            "",
+            "Filter:",
+            "  s   Search (AND with current filters)",
+            "  S   Clear all search filters",
+            "  p   Prune (hide) selected PID and descendants",
+            "  P   Restore all pruned PIDs",
+            "",
+            "Actions:",
+            "  k   Kill selected process (SIGTERM)",
+            "  K   Kill entire process tree",
+            "  y   Copy cmdline to clipboard",
+            "  r   Refresh process list",
+            "  m   Toggle mouse on/off",
+            "  q   Quit",
+            "",
+            "Mouse:",
+            "  Click ▶/▼     Toggle expand/collapse",
+            "  Click PID     Copy PID to clipboard",
+            "  Click row     Focus on that node",
+            "",
+            "─── Press any key to close ───",
+        ]
+        
+        for i, line in enumerate(help_text):
+            if i < h - 1:
+                self.stdscr.addstr(i, 0, line[:w-1])
+        
+        self.stdscr.refresh()
+        self.stdscr.getch()
 
     def prompt_search(self) -> Optional[str]:
         """Show search prompt at bottom, return entered text or None if cancelled."""
@@ -376,6 +404,8 @@ class TreeUI:
                 return 'search'
             elif 55 <= x < 66:
                 return 'refresh'
+            elif 67 <= x < 76:
+                return 'help'
 
         tree_start = 2
         tree_idx = y - tree_start + self.scroll
@@ -540,9 +570,11 @@ class TreeUI:
 
             if key == ord('q') or key == ord('Q'):
                 break
-            elif key == curses.KEY_UP:
+            elif key == ord('?'):
+                self.show_help()
+            elif key == curses.KEY_UP or key == ord('k'):
                 self.selected = max(0, self.selected - 1)
-            elif key == curses.KEY_DOWN:
+            elif key == curses.KEY_DOWN or key == ord('j'):
                 self.selected = min(len(visible) - 1, self.selected + 1)
             elif key in (curses.KEY_ENTER, 10, 13, ord(' ')):
                 if 0 <= self.selected < len(visible):
@@ -599,6 +631,12 @@ class TreeUI:
                 if 0 <= self.selected < len(visible):
                     _, proc = visible[self.selected]
                     self.kill_tree(proc)
+            elif key == ord('y') or key == ord('Y'):
+                if 0 <= self.selected < len(visible):
+                    _, proc = visible[self.selected]
+                    copy_to_clipboard(proc.cmdline)
+                    preview = proc.cmdline[:40] + "..." if len(proc.cmdline) > 40 else proc.cmdline
+                    self.flash_message = f"Copied: {preview}"
             elif key == ord('m') or key == ord('M'):
                 self.set_mouse(not self.mouse_enabled)
             elif key == ord('r') or key == ord('R'):
@@ -630,6 +668,8 @@ class TreeUI:
                                 return 'search'
                         elif action == 'refresh':
                             return 'refresh'
+                        elif action == 'help':
+                            self.show_help()
                 except:
                     pass
 
