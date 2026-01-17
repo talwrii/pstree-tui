@@ -1,6 +1,6 @@
 [project]
 name = "pstree-tui"
-version = "1.3.0"
+version = "1.4.0"
 description = "Interactive collapsible process tree viewer"
 readme = "README.md"
 requires-python = ">=3.10"
